@@ -18,6 +18,17 @@ module tb_fpga_uart_top;
     logic [15:0] request_crc;
     logic [15:0] response_crc;
 
+    // MATLAB golden logits for sample 0 (same file tb_eeg_top uses).
+    localparam integer OUTPUT_SIZE = 105;
+    // The GRU uses finite LUTs, while MATLAB's golden uses continuous
+    // sigmoid/tanh, so the winning logit is checked within this bound.
+    localparam integer LOGIT_TOLERANCE = 512;
+    logic signed [15:0] golden [0:OUTPUT_SIZE-1];
+    integer expected_index;
+    logic signed [15:0] expected_max;
+    logic signed [15:0] response_logit;
+    integer logit_diff;
+
     always #10 CLOCK_50 = ~CLOCK_50;
 
     fpga_uart_top #(
@@ -123,6 +134,16 @@ module tb_fpga_uart_top;
 
     initial begin
         $readmemh("../mem/board/sample0_q12.mem", sample_mem);
+        $readmemh("../mem/dsconv1_dsconv2/golden/q_fc_out_act_sample0.mem",
+                  golden);
+        expected_index = 0;
+        expected_max = golden[0];
+        for (i = 1; i < OUTPUT_SIZE; i = i + 1) begin
+            if ($signed(golden[i]) > $signed(expected_max)) begin
+                expected_max = golden[i];
+                expected_index = i;
+            end
+        end
         repeat (10) @(posedge CLOCK_50);
         KEY[0] = 1'b1;
         repeat (10) @(posedge CLOCK_50);
@@ -161,11 +182,22 @@ module tb_fpga_uart_top;
             $fatal(1, "Response sample ID mismatch");
         if (response[6] !== 8'd0)
             $fatal(1, "FPGA returned status %0d", response[6]);
-        if (response[7] !== 8'd0)
-            $fatal(1, "Expected class 0, received %0d", response[7]);
-        if ($signed({response[9],response[8]}) !== 16'sd29709)
-            $fatal(1, "Expected winning logit 29709, received %0d",
-                   $signed({response[9],response[8]}));
+        // Class must match the MATLAB golden argmax exactly.
+        if (response[7] !== expected_index[7:0])
+            $fatal(1, "Expected class %0d, received %0d",
+                   expected_index, response[7]);
+        // UART must deliver exactly the logit the inference core produced.
+        response_logit = $signed({response[9],response[8]});
+        if (response_logit !== dut.core_winning_logit)
+            $fatal(1, "UART logit %0d differs from core logit %0d",
+                   response_logit, dut.core_winning_logit);
+        // Fixed-point LUT GRU vs. MATLAB float: same bound as tb_eeg_top.
+        logit_diff = response_logit - expected_max;
+        if (logit_diff < 0)
+            logit_diff = -logit_diff;
+        if (logit_diff > LOGIT_TOLERANCE)
+            $fatal(1, "Winning logit %0d is %0d away from MATLAB %0d (limit %0d)",
+                   response_logit, logit_diff, expected_max, LOGIT_TOLERANCE);
 
         response_crc = 16'hFFFF;
         for (i = 2; i <= 9; i = i + 1)

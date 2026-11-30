@@ -67,11 +67,6 @@ module fpga_top #(
     logic [6:0] class_latched;
     logic [6:0] subject_id;
 
-    logic logit_valid_unused;
-    logic [6:0] logit_index_unused;
-    logic signed [15:0] logit_data_unused;
-    logic signed [15:0] logit_read_data_unused;
-
     logic [3:0] bcd_hundreds, bcd_tens, bcd_ones;
 
     // Asynchronous assertion from KEY0, synchronous reset release.
@@ -113,6 +108,7 @@ module fpga_top #(
     eeg_top #(
         // The loader supplies every input sample; do not initialize RAM A.
         .INPUT_FILE(""),
+        .INPUT_EVEN_FILE(""), .INPUT_ODD_FILE(""),
         .CONV1_DW_W_FILE(CONV1_DW_W_FILE), .CONV1_DW_B_FILE(CONV1_DW_B_FILE),
         .CONV1_PW_W_FILE(CONV1_PW_W_FILE),
         .CONV1_PW_B_FILE(CONV1_PW_B_FILE),
@@ -143,12 +139,7 @@ module fpga_top #(
         .input_write_data(input_write_data),
         .input_ready(input_ready),
         .class_index(core_class_index),
-        .winning_logit(core_winning_logit),
-        .logit_valid(logit_valid_unused),
-        .logit_index(logit_index_unused),
-        .logit_data(logit_data_unused),
-        .logit_read_addr(7'd0),
-        .logit_read_data(logit_read_data_unused)
+        .winning_logit(core_winning_logit)
     );
 
     // Preserve the one-cycle result after core_done returns low.
